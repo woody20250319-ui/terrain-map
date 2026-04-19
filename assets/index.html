@@ -1,0 +1,1492 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>地形等高线提取工具</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{--bg:#0a0e17;--panel:#111827;--card:#1a2236;--border:#2a3a5c;--accent:#3b82f6;--accent2:#8b5cf6;--text:#e2e8f0;--muted:#64748b;--success:#22c55e;--warn:#f59e0b;--err:#ef4444}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--text);height:100vh;overflow:hidden;display:flex;flex-direction:column}
+.header{background:linear-gradient(135deg,#0f172a 0%,#1e1b4b 100%);padding:10px 20px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--border);z-index:100}
+.header h1{font-size:18px;background:linear-gradient(90deg,var(--accent),var(--accent2));-webkit-background-clip:text;-webkit-text-fill-color:transparent;font-weight:700}
+.header .subtitle{font-size:12px;color:var(--muted)}
+.main{display:flex;flex:1;overflow:hidden;position:relative}
+.map-panel{flex:1;position:relative}
+#mapContainer{width:100%;height:100%}
+.side-panel{width:340px;background:var(--panel);border-left:1px solid var(--border);overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:14px;z-index:10}
+.section{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px}
+.section h3{font-size:13px;color:var(--accent);margin-bottom:10px;display:flex;align-items:center;gap:6px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 16px;border-radius:8px;border:1px solid var(--border);background:var(--card);color:var(--text);cursor:pointer;font-size:13px;transition:all .2s}
+.btn:hover{border-color:var(--accent);background:#1e3a5f}
+.btn-primary{background:linear-gradient(135deg,var(--accent),var(--accent2));border:none;color:#fff;font-weight:600}
+.btn-primary:hover{opacity:.9;transform:translateY(-1px)}
+.btn-primary:disabled{opacity:.4;cursor:not-allowed;transform:none}
+.btn-sm{padding:6px 12px;font-size:12px}
+.btn-row{display:flex;gap:8px;flex-wrap:wrap}
+select,input[type=number]{background:var(--bg);border:1px solid var(--border);color:var(--text);padding:6px 10px;border-radius:6px;font-size:13px;width:100%}
+select:focus,input:focus{outline:none;border-color:var(--accent)}
+label{font-size:12px;color:var(--muted);display:block;margin-bottom:4px}
+.form-row{margin-bottom:10px}
+.status-bar{background:var(--panel);border-top:1px solid var(--border);padding:6px 20px;font-size:11px;color:var(--muted);display:flex;gap:20px;align-items:center}
+.status-item{display:flex;align-items:center;gap:4px}
+.status-item .val{color:var(--accent);font-weight:600}
+.progress-bar{height:3px;background:var(--bg);border-radius:2px;overflow:hidden;margin-top:8px}
+.progress-bar .fill{height:100%;background:linear-gradient(90deg,var(--accent),var(--accent2));transition:width .3s;width:0%}
+.toast{position:fixed;top:60px;right:20px;padding:10px 18px;border-radius:8px;font-size:13px;z-index:9999;animation:slideIn .3s;max-width:360px}
+.toast-info{background:#1e3a5f;border:1px solid var(--accent)}
+.toast-success{background:#14532d;border:1px solid var(--success)}
+.toast-error{background:#450a0a;border:1px solid var(--err)}
+@keyframes slideIn{from{transform:translateX(100%);opacity:0}to{transform:translateX(0);opacity:1}}
+.elev-legend{display:flex;align-items:center;gap:4px;font-size:11px;margin-top:6px}
+.elev-gradient{height:12px;flex:1;border-radius:3px;background:linear-gradient(90deg,#1a5276,#2ecc71,#f1c40f,#e74c3c)}
+#threeContainer{width:100%;height:240px;border-radius:8px;overflow:hidden;border:1px solid var(--border);background:#000}
+.modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:1000;display:flex;align-items:center;justify-content:center}
+.modal{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:24px;max-width:560px;width:90%;max-height:80vh;overflow-y:auto}
+.modal h2{font-size:18px;margin-bottom:14px;color:var(--accent)}
+.modal p,.modal li{font-size:13px;line-height:1.8;color:var(--text)}
+.modal ol{padding-left:20px}
+.modal .close-btn{position:absolute;top:14px;right:14px;background:none;border:none;color:var(--muted);font-size:20px;cursor:pointer}
+.info-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.info-cell{background:var(--bg);border-radius:6px;padding:8px 10px}
+.info-cell .lbl{font-size:11px;color:var(--muted)}
+.info-cell .val{font-size:14px;font-weight:600;color:var(--text)}
+.map-overlay-btn{position:absolute;top:12px;left:12px;z-index:50}
+.amap-logo,.amap-copyright{display:none!important}
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div>
+    <h1>🏔️ 地形等高线提取工具</h1>
+    <div class="subtitle">绘制选区 → 获取高程 → 生成等高线 → 导出 DXF / OBJ</div>
+  </div>
+  <button class="btn btn-sm" onclick="showHelp()">📖 使用说明</button>
+</div>
+
+<div class="main">
+  <div class="map-panel">
+    <div class="map-overlay-btn">
+      <button class="btn btn-primary" id="drawBtn" onclick="startDraw()">✏️ 框选区域</button>
+      <button class="btn btn-sm" id="clearBtn" onclick="clearSelection()" style="display:none">🗑️ 清除选区</button>
+    </div>
+    <div id="mapContainer"></div>
+  </div>
+
+  <div class="side-panel">
+    <div class="section">
+      <h3>⚙️ 参数设置</h3>
+      <div class="form-row">
+        <label>导出内容（可多选）</label>
+        <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:4px">
+          <label><input type="checkbox" id="exportContour" checked> 等高线</label>
+          <label><input type="checkbox" id="exportElevPts" checked> 高程点</label>
+        </div>
+      </div>
+      <div class="form-row">
+        <label>等高距 (米)</label>
+        <select id="contourInterval">
+          <option value="1">1 米</option>
+          <option value="5" selected>5 米</option>
+          <option value="10">10 米</option>
+          <option value="20">20 米</option>
+          <option value="50">50 米</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label>主等高线间隔 (每隔几条加粗+标注)</label>
+        <select id="majorInterval">
+          <option value="4" selected>每 4 条</option>
+          <option value="5">每 5 条</option>
+          <option value="10">每 10 条</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label>高程点间距 (米)</label>
+        <select id="elevPtSpacing">
+          <option value="50">50 米</option>
+          <option value="100" selected>100 米</option>
+          <option value="200">200 米</option>
+          <option value="500">500 米</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label>缩放级别</label>
+        <select id="zoomLevel">
+          <option value="11">11 (约75m分辨率)</option>
+          <option value="12" selected>12 (约38m分辨率)</option>
+          <option value="13">13 (约19m分辨率)</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="section" id="areaInfoSection" style="display:none">
+      <h3>📊 选区信息</h3>
+      <div class="info-grid">
+        <div class="info-cell"><div class="lbl">面积</div><div class="val" id="areaSize">-</div></div>
+        <div class="info-cell"><div class="lbl">瓦片数</div><div class="val" id="tileCount">-</div></div>
+        <div class="info-cell"><div class="lbl">最低高程</div><div class="val" id="minElev">-</div></div>
+        <div class="info-cell"><div class="lbl">最高高程</div><div class="val" id="maxElev">-</div></div>
+      </div>
+      <div class="progress-bar" id="progressBar"><div class="fill" id="progressFill"></div></div>
+      <div style="font-size:11px;color:var(--muted);margin-top:4px" id="progressText"></div>
+    </div>
+
+    <div class="section">
+      <h3>🗺️ 等高线预览</h3>
+      <div id="contourPreviewInfo" style="font-size:12px;color:var(--muted)">请先框选区域并生成等高线</div>
+      <div class="elev-legend" id="elevLegend" style="display:none">
+        <span id="legendMin">0m</span>
+        <div class="elev-gradient"></div>
+        <span id="legendMax">1000m</span>
+      </div>
+    </div>
+
+    <div class="section">
+      <h3>🎮 3D 地形预览</h3>
+      <div id="threeContainer"></div>
+      <div style="font-size:11px;color:var(--muted);margin-top:4px">鼠标拖拽旋转 / 滚轮缩放</div>
+    </div>
+
+    <div class="section">
+      <h3>🏗️ 地图要素（OSM数据）</h3>
+      <div style="font-size:11px;color:var(--muted);margin-bottom:6px">从OpenStreetMap获取道路/建筑/地块矢量数据</div>
+      <div class="form-row">
+        <label><input type="checkbox" id="osmRoads" checked> 道路</label>
+        <label><input type="checkbox" id="osmBuildings" checked> 建筑</label>
+        <label><input type="checkbox" id="osmLanduse" checked> 地块界线</label>
+      </div>
+      <button class="btn btn-sm" id="fetchOsmBtn" onclick="fetchMapFeatures()" style="width:100%">🔍 获取地图要素</button>
+      <div id="osmInfo" style="font-size:11px;color:var(--muted);margin-top:4px"></div>
+    </div>
+
+    <div class="section">
+      <h3>📤 导出</h3>
+      <div class="btn-row">
+        <button class="btn btn-primary" id="exportDxf" onclick="exportDXF()" disabled>📐 导出 DXF</button>
+        <button class="btn btn-primary" id="exportObj" onclick="exportOBJ()" disabled>🧊 导出 OBJ</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="status-bar">
+  <div class="status-item">状态: <span class="val" id="statusText">就绪</span></div>
+  <div class="status-item" id="statusCoords">经纬度: -</div>
+</div>
+
+<div id="helpModal" class="modal-overlay" style="display:none" onclick="if(event.target===this)this.style.display='none'">
+  <div class="modal" style="position:relative">
+    <button class="close-btn" onclick="document.getElementById('helpModal').style.display='none'">&times;</button>
+    <h2>📖 使用说明</h2>
+    <ol>
+      <li><b>填写 API Key</b>：在页面源码顶部填入你的高德地图 JS API Key（<a href="https://console.amap.com/dev/key/app" target="_blank" style="color:var(--accent)">申请地址</a>）</li>
+      <li><b>框选区域</b>：点击左侧「✏️ 框选区域」按钮，在地图上拖拽绘制矩形</li>
+      <li><b>自动处理</b>：系统会自动获取高程瓦片、解码高程数据、生成等高线</li>
+      <li><b>预览等高线</b>：等高线会叠加显示在地图上，颜色从蓝(低)到红(高)</li>
+      <li><b>3D 预览</b>：右侧面板展示三维地形预览，可旋转缩放</li>
+      <li><b>导出文件</b>：点击「导出 DXF」或「导出 OBJ」下载文件</li>
+    </ol>
+    <p style="margin-top:12px"><b>注意事项：</b></p>
+    <ul>
+      <li>选区不宜过大，建议 < 5km × 5km，否则瓦片获取耗时较长</li>
+      <li>高程数据来源 AWS Open Data (Terrarium 编码)，精度约 30m</li>
+      <li>DXF 包含等高线多段线和高程标注文本</li>
+      <li>OBJ 包含地形网格顶点、面和法线</li>
+    </ul>
+  </div>
+</div>
+
+<script>
+// ⚠️ 请填入你的高德地图API Key - https://console.amap.com/dev/key/app
+const AMAP_KEY = '6bb9f5aeca15473cedcb48d524564cc5';
+window._AMapSecurityConfig = { securityJsCode: '91c614c72705cb63d2dd90e721044681' };
+
+// ==================== GLOBALS ====================
+let map, mouseTool, selectionRect, bounds;
+let elevationGrid = null, gridMeta = null;
+let clipBounds = null; // actual selection bounds in WGS84 for clipping
+let contourLines = [], contourOverlays = [];
+let threeScene, threeCamera, threeRenderer, threeMesh;
+let osmFeatures = { roads: [], buildings: [], landuse: [] };
+let osmOverlays = [];
+
+// ==================== COORDINATE CONVERTER (WGS84 → GCJ-02) ====================
+// OSM uses WGS84, AMap uses GCJ-02. This fixes the ~100-500m offset.
+const PI = Math.PI;
+function wgs84ToGcj02(lng, lat) {
+  const a = 6378245.0, ee = 0.00669342162296594323;
+  if (lng < 72.004 || lng > 137.8347 || lat < 0.8293 || lat > 55.8271) return [lng, lat]; // outside China
+  let dLat = _transformLat(lng - 105.0, lat - 35.0);
+  let dLng = _transformLng(lng - 105.0, lat - 35.0);
+  const radLat = lat / 180.0 * PI;
+  let magic = Math.sin(radLat);
+  magic = 1 - ee * magic * magic;
+  const sqrtMagic = Math.sqrt(magic);
+  dLat = (dLat * 180.0) / ((a * (1 - ee)) / (magic * sqrtMagic) * PI);
+  dLng = (dLng * 180.0) / (a / sqrtMagic * Math.cos(radLat) * PI);
+  return [lng + dLng, lat + dLat];
+}
+function _transformLat(x, y) {
+  let ret = -100.0 + 2.0*x + 3.0*y + 0.2*y*y + 0.1*x*y + 0.2*Math.sqrt(Math.abs(x));
+  ret += (20.0*Math.sin(6.0*x*PI) + 20.0*Math.sin(2.0*x*PI)) * 2.0 / 3.0;
+  ret += (20.0*Math.sin(y*PI) + 40.0*Math.sin(y/3.0*PI)) * 2.0 / 3.0;
+  ret += (160.0*Math.sin(y/12.0*PI) + 320*Math.sin(y*PI/30.0)) * 2.0 / 3.0;
+  return ret;
+}
+function _transformLng(x, y) {
+  let ret = 300.0 + x + 2.0*y + 0.1*x*x + 0.1*x*y + 0.1*Math.sqrt(Math.abs(x));
+  ret += (20.0*Math.sin(6.0*x*PI) + 20.0*Math.sin(2.0*x*PI)) * 2.0 / 3.0;
+  ret += (20.0*Math.sin(x*PI) + 40.0*Math.sin(x/3.0*PI)) * 2.0 / 3.0;
+  ret += (150.0*Math.sin(x/12.0*PI) + 300.0*Math.sin(x/30.0*PI)) * 2.0 / 3.0;
+  return ret;
+}
+// Convert an array of [lng,lat] coords from WGS84 to GCJ-02
+function convertCoords(coords) {
+  return coords.map(c => wgs84ToGcj02(c[0], c[1]));
+}
+
+// GCJ-02 → WGS84 (reverse conversion)
+function gcj02ToWgs84(lng, lat) {
+  const [gLng, gLat] = wgs84ToGcj02(lng, lat);
+  return [lng * 2 - gLng, lat * 2 - gLat];
+}
+
+// ==================== MAP FEATURES (Overpass API - free, no key) ====================
+async function fetchMapFeatures() {
+  if (!bounds) return toast('请先框选区域', 'error');
+  const infoEl = document.getElementById('osmInfo');
+  const btn = document.getElementById('fetchOsmBtn');
+  btn.disabled = true;
+  btn.textContent = '⏳ 获取中...';
+  osmOverlays.forEach(o => map.remove(o));
+  osmOverlays = [];
+  osmFeatures = { roads: [], buildings: [], landuse: [] };
+
+  const sw = bounds.getSouthWest(), ne = bounds.getNorthEast();
+  const wantRoads = document.getElementById('osmRoads').checked;
+  const wantBuildings = document.getElementById('osmBuildings').checked;
+  const wantLanduse = document.getElementById('osmLanduse').checked;
+
+  // Build Overpass QL query
+  let queries = [];
+  if (wantRoads) {
+    queries.push('way["highway"](bbox);');
+  }
+  if (wantBuildings) {
+    queries.push('way["building"](bbox);relation["building"](bbox);');
+  }
+  if (wantLanduse) {
+    queries.push('way["landuse"](bbox);relation["landuse"](bbox);way["natural"](bbox);');
+  }
+  if (queries.length === 0) {
+    toast('请至少勾选一种要素类型', 'error');
+    btn.disabled = false;
+    btn.textContent = '🔍 获取地图要素';
+    return;
+  }
+
+  // AMap bounds are GCJ-02, Overpass needs WGS84
+  const [swLng84, swLat84] = gcj02ToWgs84(sw.lng, sw.lat);
+  const [neLng84, neLat84] = gcj02ToWgs84(ne.lng, ne.lat);
+  const bbox = `${swLat84},${swLng84},${neLat84},${neLng84}`;
+  const query = `[out:json][timeout:120];(${queries.join('\n')});out body;>;out skel qt;`
+    .replace(/\(bbox\)/g, `(${bbox})`);
+
+  infoEl.textContent = '正在查询OSM数据（通过本地代理，有缓存）...';
+
+  // Use local proxy to avoid CORS/rate-limit issues
+  const proxyUrl = window.location.protocol + '//' + window.location.hostname + ':8091';
+
+  let data = null;
+  try {
+    const resp = await fetch(proxyUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: 'data=' + encodeURIComponent(query)
+    });
+    if (!resp.ok) {
+      const err = await resp.json().catch(() => ({}));
+      throw new Error(err.error || '代理请求失败 ' + resp.status);
+    }
+    data = await resp.json();
+  } catch(e) {
+    // Fallback: try direct Overpass
+    infoEl.textContent = '本地代理失败，尝试直连Overpass...';
+    const endpoints = [
+      'https://overpass.kumi.systems/api/interpreter',
+      'https://lz4.overpass-api.de/api/interpreter',
+      'https://overpass-api.de/api/interpreter'
+    ];
+    for (const ep of endpoints) {
+      try {
+        const r = await fetch(ep, { method: 'POST', body: 'data=' + encodeURIComponent(query) });
+        if (r.ok) { data = await r.json(); break; }
+      } catch(e2) { continue; }
+    }
+    if (!data) throw new Error('所有数据源均不可用: ' + e.message);
+  }
+
+  try {
+    // Build node lookup
+    const nodes = {};
+    for (const el of data.elements) {
+      if (el.type === 'node') nodes[el.id] = [el.lon, el.lat];
+    }
+
+    // Process ways and relations
+    for (const el of data.elements) {
+      if (el.type === 'way' && el.nodes) {
+        const coords = el.nodes.map(nid => nodes[nid]).filter(Boolean);
+        if (coords.length < 2) continue;
+
+        if (wantRoads && el.tags && el.tags.highway) {
+          processRoad(el, coords);
+        } else if (wantBuildings && el.tags && el.tags.building) {
+          processBuilding(el, coords);
+        } else if (wantLanduse && (el.tags && (el.tags.landuse || el.tags.natural))) {
+          processLanduse(el, coords);
+        }
+      }
+    }
+
+    // Deduplicate and simplify
+    deduplicateFeatures();
+
+    const total = osmFeatures.roads.length + osmFeatures.buildings.length + osmFeatures.landuse.length;
+    infoEl.innerHTML = `✅ 获取完成: <b>${osmFeatures.roads.length}</b>条道路, <b>${osmFeatures.buildings.length}</b>个建筑, <b>${osmFeatures.landuse.length}</b>个地块`;
+    toast(`获取完成，共${total}个要素`, 'success');
+  } catch(e) {
+    infoEl.textContent = '❌ 获取失败: ' + e.message;
+    toast('获取失败: ' + e.message, 'error');
+  }
+  btn.disabled = false;
+  btn.textContent = '🔍 获取地图要素';
+}
+
+// ==================== DEDUPLICATE & SIMPLIFY ====================
+function deduplicateFeatures() {
+  // --- Roads: merge segments with same name + type ---
+  const roadMap = new Map(); // key: name_type -> array of coords arrays
+  const unnamed = [];
+  for (const r of osmFeatures.roads) {
+    if (r.name && r.name.length > 0) {
+      const key = r.name + '|' + r.type;
+      if (!roadMap.has(key)) roadMap.set(key, { name: r.name, type: r.type, segments: [], tags: r.tags });
+      roadMap.get(key).segments.push(r.coords);
+    } else {
+      unnamed.push(r);
+    }
+  }
+
+  const mergedRoads = [];
+  for (const [key, info] of roadMap) {
+    // Try to connect segments that share endpoints
+    const merged = mergeSegments(info.segments);
+    mergedRoads.push({ name: info.name, type: info.type, coords: merged, tags: info.tags });
+  }
+
+  // For unnamed roads, deduplicate by fingerprint (simplified path hash)
+  const unnamedDeduped = dedupByFingerprint(unnamed, 5); // keep distinct unnamed roads
+
+  osmFeatures.roads = [...mergedRoads, ...unnamedDeduped];
+
+  // --- Buildings: remove tiny ones and duplicates by centroid proximity ---
+  osmFeatures.buildings = osmFeatures.buildings.filter(b => {
+    if (b.coords.length < 3) return false;
+    // Calculate area (shoelace formula) - remove < 10m² buildings
+    const area = Math.abs(polygonArea(b.coords));
+    return area > 1e-9; // ~1m² in degree² (1e-9 deg² ≈ 0.01 km² is way too big, 1e-9 ≈ 1m²)
+  });
+
+  // Deduplicate buildings by centroid proximity (within ~5m)
+  const seen = new Set();
+  osmFeatures.buildings = osmFeatures.buildings.filter(b => {
+    const cx = b.coords.reduce((s,p) => s+p[0], 0) / b.coords.length;
+    const cy = b.coords.reduce((s,p) => s+p[1], 0) / b.coords.length;
+    const key = (Math.round(cx * 5000)) + ',' + (Math.round(cy * 5000)); // ~22m grid
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+
+  // --- Landuse: deduplicate by type + centroid proximity ---
+  const luSeen = new Set();
+  osmFeatures.landuse = osmFeatures.landuse.filter(lu => {
+    const cx = lu.coords.reduce((s,p) => s+p[0], 0) / lu.coords.length;
+    const cy = lu.coords.reduce((s,p) => s+p[1], 0) / lu.coords.length;
+    const key = lu.type + '|' + (Math.round(cx * 2000)) + ',' + (Math.round(cy * 2000));
+    if (luSeen.has(key)) return false;
+    luSeen.add(key);
+    return true;
+  });
+
+  // --- Simplify all coordinates (Douglas-Peucker light) ---
+  for (const r of osmFeatures.roads) r.coords = simplifyCoords(r.coords, 0.00002); // ~2m
+  for (const b of osmFeatures.buildings) b.coords = simplifyCoords(b.coords, 0.00001); // ~1m
+  for (const lu of osmFeatures.landuse) lu.coords = simplifyCoords(lu.coords, 0.00005); // ~5m
+
+  console.log(`[去重后] 道路:${osmFeatures.roads.length} 建筑:${osmFeatures.buildings.length} 地块:${osmFeatures.landuse.length}`);
+}
+
+// Merge road segments that share endpoints
+function mergeSegments(segments) {
+  if (segments.length === 0) return [];
+  if (segments.length === 1) return segments[0];
+
+  const used = new Set();
+  const results = [];
+
+  for (let i = 0; i < segments.length; i++) {
+    if (used.has(i)) continue;
+    let path = [...segments[i]];
+    used.add(i);
+    let changed;
+    do {
+      changed = false;
+      for (let j = 0; j < segments.length; j++) {
+        if (used.has(j)) continue;
+        const seg = segments[j];
+        const eps = 0.000001;
+        // Check if seg connects to end of path
+        if (Math.abs(path[path.length-1][0]-seg[0][0])<eps && Math.abs(path[path.length-1][1]-seg[0][1])<eps) {
+          path.push(...seg.slice(1)); used.add(j); changed = true;
+        } else if (Math.abs(path[path.length-1][0]-seg[seg.length-1][0])<eps && Math.abs(path[path.length-1][1]-seg[seg.length-1][1])<eps) {
+          path.push(...seg.slice(0,-1).reverse()); used.add(j); changed = true;
+        } else if (Math.abs(path[0][0]-seg[seg.length-1][0])<eps && Math.abs(path[0][1]-seg[seg.length-1][1])<eps) {
+          path = [...seg.slice(0,-1), ...path]; used.add(j); changed = true;
+        } else if (Math.abs(path[0][0]-seg[0][0])<eps && Math.abs(path[0][1]-seg[0][1])<eps) {
+          path = [...seg.slice(1).reverse(), ...path]; used.add(j); changed = true;
+        }
+      }
+    } while (changed);
+    results.push(path);
+  }
+
+  // Return longest merged path
+  return results.reduce((a,b) => a.length >= b.length ? a : b, []);
+}
+
+// Deduplicate unnamed features by path fingerprint
+function dedupByFingerprint(features, sampleCount) {
+  const seen = new Set();
+  return features.filter(f => {
+    const step = Math.max(1, Math.floor(f.coords.length / sampleCount));
+    const pts = [];
+    for (let i = 0; i < f.coords.length; i += step) {
+      pts.push(Math.round(f.coords[i][0]*50000) + ',' + Math.round(f.coords[i][1]*50000));
+    }
+    const fp = f.type + '|' + pts.join(';');
+    if (seen.has(fp)) return false;
+    seen.add(fp);
+    return true;
+  });
+}
+
+// Simple Douglas-Peucker simplification
+// Simple point decimation: keep at most N evenly-spaced vertices
+function decimate(coords, maxPts) {
+  if (coords.length <= maxPts) return coords;
+  const step = (coords.length - 1) / (maxPts - 1);
+  const result = [];
+  for (let i = 0; i < maxPts - 1; i++) {
+    result.push(coords[Math.round(i * step)]);
+  }
+  result.push(coords[coords.length - 1]); // always keep last point
+  return result;
+}
+
+function simplifyCoords(coords, tolerance) {
+  if (coords.length <= 2) return coords;
+  let maxDist = 0, maxIdx = 0;
+  const first = coords[0], last = coords[coords.length - 1];
+  for (let i = 1; i < coords.length - 1; i++) {
+    const d = perpDist(coords[i], first, last);
+    if (d > maxDist) { maxDist = d; maxIdx = i; }
+  }
+  if (maxDist > tolerance) {
+    const left = simplifyCoords(coords.slice(0, maxIdx + 1), tolerance);
+    const right = simplifyCoords(coords.slice(maxIdx), tolerance);
+    return [...left.slice(0, -1), ...right];
+  }
+  return [first, last];
+}
+
+function perpDist(pt, lineStart, lineEnd) {
+  const dx = lineEnd[0] - lineStart[0], dy = lineEnd[1] - lineStart[1];
+  const lenSq = dx*dx + dy*dy;
+  if (lenSq === 0) return Math.sqrt((pt[0]-lineStart[0])**2 + (pt[1]-lineStart[1])**2);
+  const t = Math.max(0, Math.min(1, ((pt[0]-lineStart[0])*dx + (pt[1]-lineStart[1])*dy) / lenSq));
+  const px = lineStart[0] + t*dx, py = lineStart[1] + t*dy;
+  return Math.sqrt((pt[0]-px)**2 + (pt[1]-py)**2);
+}
+
+function polygonArea(coords) {
+  let area = 0;
+  for (let i = 0; i < coords.length; i++) {
+    const j = (i + 1) % coords.length;
+    area += coords[i][0] * coords[j][1];
+    area -= coords[j][0] * coords[i][1];
+  }
+  return area / 2;
+}
+
+const ROAD_COLORS = {
+  motorway: '#ef4444', trunk: '#f97316', primary: '#fbbf24',
+  secondary: '#a3e635', tertiary: '#22d3ee', residential: '#94a3b8',
+  service: '#64748b', unclassified: '#94a3b8', footway: '#86efac',
+  pedestrian: '#86efac', path: '#86efac', living_street: '#c4b5fd'
+};
+const ROAD_WEIGHTS = {
+  motorway: 4, trunk: 3.5, primary: 3, secondary: 2.5, tertiary: 2,
+  residential: 1.5, service: 1, unclassified: 1.5, footway: 1,
+  pedestrian: 1.5, path: 0.8, living_street: 1.5
+};
+
+function processRoad(el, coords) {
+  const highway = el.tags.highway || 'unclassified';
+  const name = el.tags.name || el.tags['name:zh'] || '';
+  const color = ROAD_COLORS[highway] || '#94a3b8';
+  const weight = ROAD_WEIGHTS[highway] || 1.5;
+
+  // Convert WGS84 → GCJ-02 for AMap display
+  const gcjCoords = convertCoords(coords);
+
+  const line = new AMap.Polyline({
+    path: gcjCoords, strokeColor: color, strokeWeight: weight,
+    strokeOpacity: 0.85, strokeStyle: highway === 'footway' || highway === 'path' ? 'dashed' : 'solid',
+    zIndex: 50 + (weight || 1)
+  });
+  map.add(line);
+  osmOverlays.push(line);
+
+  // Label major roads
+  if (name && gcjCoords.length > 2 && weight >= 2) {
+    const midIdx = Math.floor(gcjCoords.length / 2);
+    const label = new AMap.Text({
+      text: name, position: gcjCoords[midIdx],
+      style: { background: 'rgba(0,0,0,0.7)', color, fontSize: '10px', padding: '1px 4px', border: 'none', borderRadius: '2px' },
+      anchor: 'center'
+    });
+    map.add(label);
+    osmOverlays.push(label);
+  }
+
+  // Store WGS84 coords for DXF export
+  osmFeatures.roads.push({ name, type: highway, coords, tags: el.tags });
+}
+
+function processBuilding(el, coords) {
+  const name = el.tags.name || el.tags['name:zh'] || '';
+  const levels = el.tags['building:levels'] ? parseInt(el.tags['building:levels']) : null;
+  const height = el.tags.height ? parseFloat(el.tags.height) : null;
+
+  const gcjCoords = convertCoords(coords);
+
+  const polygon = new AMap.Polygon({
+    path: gcjCoords,
+    strokeColor: '#8b5cf6', strokeWeight: 1, strokeOpacity: 0.7,
+    fillColor: 'rgba(139,92,246,0.25)', fillOpacity: 0.25,
+    zIndex: 40
+  });
+  map.add(polygon);
+  osmOverlays.push(polygon);
+
+  if (name) {
+    const center = gcjCoords.reduce((a, c) => [a[0]+c[0]/gcjCoords.length, a[1]+c[1]/gcjCoords.length], [0,0]);
+    const label = new AMap.Text({
+      text: name, position: center,
+      style: { background: 'rgba(139,92,246,0.3)', color: '#c4b5fd', fontSize: '9px', padding: '1px 3px', border: 'none', borderRadius: '2px' },
+      anchor: 'center'
+    });
+    map.add(label);
+    osmOverlays.push(label);
+  }
+
+  // Store WGS84 for DXF
+  osmFeatures.buildings.push({ name, levels, height, coords, tags: el.tags });
+}
+
+function processLanduse(el, coords) {
+  const name = el.tags.name || el.tags['name:zh'] || '';
+  const landuseType = el.tags.landuse || el.tags.natural || 'unknown';
+
+  const color = landuseType.includes('forest') || landuseType === 'wood' ? '#22c55e' :
+                landuseType === 'farmland' || landuseType === 'meadow' ? '#a3e635' :
+                landuseType === 'residential' ? '#fbbf24' : '#06b6d4';
+
+  const gcjCoords = convertCoords(coords);
+
+  const polygon = new AMap.Polygon({
+    path: gcjCoords,
+    strokeColor: color, strokeWeight: 1, strokeOpacity: 0.5,
+    fillColor: color.replace(')', ',0.1)').replace('rgb', 'rgba'), fillOpacity: 0.1,
+    strokeStyle: 'dashed', zIndex: 30
+  });
+  map.add(polygon);
+  osmOverlays.push(polygon);
+
+  // Store WGS84 for DXF
+  osmFeatures.landuse.push({ name, type: landuseType, coords, tags: el.tags });
+}
+
+// ==================== MAP INIT ====================
+function initMap() {
+  if (AMAP_KEY === 'YOUR_AMAP_KEY_HERE') {
+    document.getElementById('mapContainer').innerHTML =
+      '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:var(--warn);font-size:16px;padding:40px;text-align:center">' +
+      '⚠️ 请在源码顶部填入高德地图 API Key<br><br>' +
+      '<span style="font-size:13px;color:var(--muted)">搜索 "AMAP_KEY" 并替换为你的 Key<br>' +
+      '<a href="https://console.amap.com/dev/key/app" target="_blank" style="color:var(--accent)">前往高德开放平台申请 →</a></span></div>';
+    return;
+  }
+  map = new AMap.Map('mapContainer', {
+    zoom: 12, center: [104.07, 30.67], mapStyle: 'amap://styles/dark', viewMode: '2D'
+  });
+  mouseTool = new AMap.MouseTool(map);
+  mouseTool.on('draw', function(e) { onDrawComplete(e); });
+  map.on('mousemove', e => {
+    document.getElementById('statusCoords').textContent =
+      `经纬度: ${e.lnglat.getLng().toFixed(5)}, ${e.lnglat.getLat().toFixed(5)}`;
+  });
+  initThree();
+}
+
+function showHelp() { document.getElementById('helpModal').style.display = 'flex'; }
+function toast(msg, type='info') {
+  const d = document.createElement('div');
+  d.className = 'toast toast-' + type;
+  d.textContent = msg;
+  document.body.appendChild(d);
+  setTimeout(() => d.remove(), 4000);
+}
+
+// ==================== DRAWING ====================
+function startDraw() {
+  if (!map) return toast('请先设置高德地图 API Key', 'error');
+  clearSelection();
+  try {
+    if (typeof AMap.MouseTool === 'undefined') {
+      toast('MouseTool插件加载中，请稍后重试', 'error');
+      AMap.plugin('AMap.MouseTool', function() {
+        mouseTool = new AMap.MouseTool(map);
+        mouseTool.on('draw', function(e) { onDrawComplete(e); });
+        toast('插件已加载，请再次点击框选区域', 'info');
+      });
+      return;
+    }
+    mouseTool.rectangle({ strokeColor: '#3b82f6', strokeWeight: 2, fillColor: '#3b82f6', fillOpacity: 0.1 });
+    toast('请在地图上拖拽绘制矩形选区', 'info');
+    document.getElementById('statusText').textContent = '绘制中...';
+  } catch(err) {
+    toast('框选工具出错: ' + err.message, 'error');
+  }
+}
+
+function onDrawComplete(e) {
+  mouseTool.close(false);
+  selectionRect = e.obj;
+  bounds = selectionRect.getBounds();
+  document.getElementById('clearBtn').style.display = '';
+  document.getElementById('areaInfoSection').style.display = '';
+  const sw = bounds.getSouthWest(), ne = bounds.getNorthEast();
+  const w = haversine(sw.lng, sw.lat, ne.lng, sw.lat);
+  const h = haversine(sw.lng, sw.lat, sw.lng, ne.lat);
+  const areaKm2 = (w * h) / 1e6;
+  document.getElementById('areaSize').textContent = formatArea(w * h);
+  document.getElementById('statusText').textContent = '选区完成';
+  if (areaKm2 > 4) {
+    toast(`⚠️ 选区面积 ${areaKm2.toFixed(1)} km²，范围过大可能导致数据量超限或处理缓慢，建议缩小到 4km² 以内`, 'error');
+  }
+  processArea();
+}
+
+function clearSelection() {
+  if (selectionRect) { map.remove(selectionRect); selectionRect = null; }
+  contourOverlays.forEach(o => map.remove(o)); contourOverlays = [];
+  document.getElementById('clearBtn').style.display = 'none';
+  document.getElementById('areaInfoSection').style.display = 'none';
+  document.getElementById('exportDxf').disabled = true;
+  document.getElementById('exportObj').disabled = true;
+  elevationGrid = null; gridMeta = null; contourLines = []; clipBounds = null;
+  document.getElementById('contourPreviewInfo').textContent = '请先框选区域并生成等高线';
+  document.getElementById('elevLegend').style.display = 'none';
+}
+
+function haversine(lng1, lat1, lng2, lat2) {
+  const R = 6371000, toRad = v => v * Math.PI / 180;
+  const dLat = toRad(lat2 - lat1), dLng = toRad(lng2 - lng1);
+  const a = Math.sin(dLat/2)**2 + Math.cos(toRad(lat1))*Math.cos(toRad(lat2))*Math.sin(dLng/2)**2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+}
+function formatArea(m2) {
+  return m2 > 1e6 ? (m2/1e6).toFixed(2) + ' km²' : m2.toFixed(0) + ' m²';
+}
+
+// ==================== TILE & ELEVATION ====================
+function lngLatToTile(lng, lat, zoom) {
+  const n = Math.pow(2, zoom);
+  const x = Math.floor((lng + 180) / 360 * n);
+  const y = Math.floor((1 - Math.log(Math.tan(lat * Math.PI / 180) + 1 / Math.cos(lat * Math.PI / 180)) / Math.PI) / 2 * n);
+  return { x, y };
+}
+
+function tileToLngLat(x, y, zoom) {
+  const n = Math.pow(2, zoom);
+  const lng = x / n * 360 - 180;
+  const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * y / n))) * 180 / Math.PI;
+  return { lng, lat };
+}
+
+function decodeTerrarium(r, g, b) {
+  return (r * 256 + g + b / 256) - 32768;
+}
+
+async function fetchTilePx(z, x, y) {
+  const url = `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+      const ctx = c.getContext('2d'); ctx.drawImage(img, 0, 0);
+      resolve(ctx.getImageData(0, 0, 256, 256));
+    };
+    img.onerror = () => reject(new Error(`瓦片加载失败: ${z}/${x}/${y}`));
+    img.src = url;
+  });
+}
+
+async function processArea() {
+  const zoom = parseInt(document.getElementById('zoomLevel').value);
+  const sw = bounds.getSouthWest(), ne = bounds.getNorthEast();
+  // Convert GCJ-02 (AMap) to WGS84 for tile calculation (terrain tiles use WGS84)
+  const [swLng, swLat] = gcj02ToWgs84(sw.lng, sw.lat);
+  const [neLng, neLat] = gcj02ToWgs84(ne.lng, ne.lat);
+  const tl = lngLatToTile(swLng, neLat, zoom);
+  const br = lngLatToTile(neLng, swLat, zoom);
+  const tileX0 = tl.x, tileY0 = tl.y, tileX1 = br.x, tileY1 = br.y;
+  const tilesX = tileX1 - tileX0 + 1, tilesY = tileY1 - tileY0 + 1;
+  const totalTiles = tilesX * tilesY;
+  document.getElementById('tileCount').textContent = totalTiles;
+  document.getElementById('statusText').textContent = '获取高程数据...';
+  setProgress(0, `正在获取瓦片 (0/${totalTiles})...`);
+
+  const gridW = tilesX * 256, gridH = tilesY * 256;
+  const grid = new Float32Array(gridW * gridH);
+  let minE = Infinity, maxE = -Infinity, fetched = 0;
+
+  try {
+    for (let ty = tileY0; ty <= tileY1; ty++) {
+      for (let tx = tileX0; tx <= tileX1; tx++) {
+        const imgData = await fetchTilePx(zoom, tx, ty);
+        const ox = (tx - tileX0) * 256, oy = (ty - tileY0) * 256;
+        for (let py = 0; py < 256; py++) {
+          for (let px = 0; px < 256; px++) {
+            const i = (py * 256 + px) * 4;
+            const elev = decodeTerrarium(imgData.data[i], imgData.data[i+1], imgData.data[i+2]);
+            const gi = (oy + py) * gridW + (ox + px);
+            grid[gi] = elev;
+            if (elev < minE) minE = elev;
+            if (elev > maxE) maxE = elev;
+          }
+        }
+        fetched++;
+        setProgress(fetched / totalTiles * 60, `正在获取瓦片 (${fetched}/${totalTiles})...`);
+      }
+    }
+  } catch (e) {
+    toast(e.message, 'error');
+    document.getElementById('statusText').textContent = '瓦片获取失败';
+    return;
+  }
+
+  // Compute geographic bounds of the grid
+  const origin = tileToLngLat(tileX0, tileY0, zoom);
+  const farCorner = tileToLngLat(tileX1 + 1, tileY1 + 1, zoom);
+  gridMeta = {
+    gridW, gridH, minE, maxE,
+    lngMin: origin.lng, latMax: origin.lat,
+    lngMax: farCorner.lng, latMin: farCorner.lat,
+    dLng: (farCorner.lng - origin.lng) / gridW,
+    dLat: (origin.lat - farCorner.lat) / gridH,
+    zoom
+  };
+  elevationGrid = grid;
+
+  // Store actual selection bounds (convert GCJ-02→WGS84) for clipping contours
+  const selSw = bounds.getSouthWest(), selNe = bounds.getNorthEast();
+  const [cLngMin, cLatMin] = gcj02ToWgs84(selSw.lng, selSw.lat);
+  const [cLngMax, cLatMax] = gcj02ToWgs84(selNe.lng, selNe.lat);
+  clipBounds = { lngMin: cLngMin, latMin: cLatMin, lngMax: cLngMax, latMax: cLatMax };
+
+  document.getElementById('minElev').textContent = minE.toFixed(1) + ' m';
+  document.getElementById('maxElev').textContent = maxE.toFixed(1) + ' m';
+
+  // Generate contours
+  setProgress(0.65, '正在生成等高线...');
+  generateContours();
+
+  setProgress(1, '完成');
+  document.getElementById('statusText').textContent = '处理完成';
+  document.getElementById('exportDxf').disabled = false;
+  document.getElementById('exportObj').disabled = false;
+  toast('等高线生成完成！可以导出文件了', 'success');
+}
+
+function setProgress(pct, text) {
+  document.getElementById('progressFill').style.width = (pct * 100) + '%';
+  if (text) document.getElementById('progressText').textContent = text;
+}
+
+// Clip a polyline path to a bounding box using Cohen-Sutherland-like approach
+function clipPathToBounds(path, b) {
+  if (!path || path.length < 2) return path;
+  const result = [];
+  for (let i = 0; i < path.length; i++) {
+    const [lng, lat] = path[i];
+    const inside = lng >= b.lngMin && lng <= b.lngMax && lat >= b.latMin && lat <= b.latMax;
+    if (inside) {
+      result.push(path[i]);
+    } else if (result.length > 0 && i > 0) {
+      // Point went outside - check if previous was inside, add intersection
+      const [plng, plat] = path[i-1];
+      const pInside = plng >= b.lngMin && plng <= b.lngMax && plat >= b.latMin && plat <= b.latMax;
+      if (pInside) {
+        const ix = intersectEdge(path[i-1], path[i], b);
+        if (ix) result.push(ix);
+      }
+    } else if (i < path.length - 1) {
+      // Outside, check if next is inside
+      const [nlng, nlat] = path[i+1];
+      const nInside = nlng >= b.lngMin && nlng <= b.lngMax && nlat >= b.latMin && nlat <= b.latMax;
+      if (nInside) {
+        const ix = intersectEdge(path[i], path[i+1], b);
+        if (ix) result.push(ix);
+      }
+    }
+  }
+  return result;
+}
+
+function intersectEdge(p1, p2, b) {
+  // Simple line-rect intersection - find where line crosses boundary
+  const dx = p2[0] - p1[0], dy = p2[1] - p1[1];
+  let tMin = 0, tMax = 1;
+  // Left edge
+  if (dx !== 0) {
+    let t = (b.lngMin - p1[0]) / dx;
+    if (dx < 0) { if (t > tMin) tMin = t; } else { if (t < tMax) tMax = t; }
+    // Right edge
+    t = (b.lngMax - p1[0]) / dx;
+    if (dx < 0) { if (t < tMax) tMax = t; } else { if (t > tMin) tMin = t; }
+  }
+  if (dy !== 0) {
+    let t = (b.latMin - p1[1]) / dy;
+    if (dy < 0) { if (t > tMin) tMin = t; } else { if (t < tMax) tMax = t; }
+    t = (b.latMax - p1[1]) / dy;
+    if (dy < 0) { if (t < tMax) tMax = t; } else { if (t > tMin) tMin = t; }
+  }
+  if (tMin <= tMax && tMax >= 0 && tMin <= 1) {
+    const t = Math.max(tMin, 0);
+    return [p1[0] + t * dx, p1[1] + t * dy];
+  }
+  return null;
+}
+
+// ==================== CONTOUR GENERATION (TIN / Delaunay) ====================
+function generateContours() {
+  const interval = parseInt(document.getElementById('contourInterval').value);
+  const majorEvery = parseInt(document.getElementById('majorInterval').value);
+  const { gridW, gridH, minE, maxE, dLng, dLat, lngMin, latMax } = gridMeta;
+  const grid = elevationGrid;
+
+  // Sample elevation points
+  const maxPts = 400;
+  const stepX = Math.max(1, Math.floor(gridW / maxPts));
+  const stepY = Math.max(1, Math.floor(gridH / maxPts));
+  const cols = Math.floor(gridW / stepX) + 1;
+  const rows = Math.floor(gridH / stepY) + 1;
+
+  // Build point array [x, y] and corresponding elevations
+  const points = [];
+  const elevations = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const gi = Math.min(r * stepY, gridH - 1) * gridW + Math.min(c * stepX, gridW - 1);
+      points.push([c, r]); // use grid coords for triangulation
+      elevations.push(grid[gi]);
+    }
+  }
+
+  // Build Delaunay triangulation
+  let delaunay;
+  try {
+    const coords = new Float64Array(points.length * 2);
+    for (let i = 0; i < points.length; i++) { coords[i*2] = points[i][0]; coords[i*2+1] = points[i][1]; }
+    delaunay = new Delaunator(coords);
+  } catch(e) {
+    toast('三角剖分失败: ' + e.message, 'error');
+    return;
+  }
+
+  // Build triangle list with half-edge adjacency for contour tracing
+  const triCount = delaunay.halfedges.length / 3;
+  // For each triangle edge, find which two triangles share it
+  // halfedges[i] gives the opposite half-edge, or -1 if boundary
+  // We need: for each triangle, which edges cross a given contour level
+
+  const levels = [];
+  const start = Math.ceil(minE / interval) * interval;
+  for (let v = start; v <= maxE; v += interval) levels.push(v);
+
+  contourLines = [];
+  contourOverlays.forEach(o => map.remove(o));
+  contourOverlays = [];
+
+  function elevColor(e) {
+    const t = Math.max(0, Math.min(1, (e - minE) / (maxE - minE || 1)));
+    const r = Math.round(t < 0.5 ? 0 : (t - 0.5) * 2 * 255);
+    const g = Math.round(t < 0.5 ? t * 2 * 255 : (1 - t) * 2 * 255);
+    const b = Math.round(t < 0.5 ? (1 - t * 2) * 255 : 0);
+    return `rgb(${r},${g},${b})`;
+  }
+
+  // Helper: convert grid coords (c, r) to lng/lat
+  function gridToLngLat(c, r) {
+    return [lngMin + c * stepX * dLng, latMax - r * stepY * dLat];
+  }
+
+  // For each contour level, trace through TIN
+  for (const level of levels) {
+    const isMajor = Math.round((level - start) / interval) % majorEvery === 0;
+    const color = elevColor(level);
+    const weight = isMajor ? 2.5 : 1;
+
+    // Find all edges that cross this level and collect intersection points
+    // An edge crosses the level if the two endpoint elevations straddle it
+    const edgeCrossings = new Map(); // "v1-v2" -> {x, y} intersection point
+    const triangles = delaunay.triangles;
+    
+    for (let i = 0; i < triangles.length; i += 3) {
+      const v0 = triangles[i], v1 = triangles[i+1], v2 = triangles[i+2];
+      const e0 = elevations[v0], e1 = elevations[v1], e2 = elevations[v2];
+      
+      // Check each edge of this triangle
+      const edges = [[v0,v1,e0,e1],[v1,v2,e1,e2],[v2,v0,e2,e0]];
+      for (const [va, vb, ea, eb] of edges) {
+        if ((ea - level) * (eb - level) >= 0) continue; // no crossing
+        // Skip if already processed
+        const ek = va < vb ? `${va}-${vb}` : `${vb}-${va}`;
+        if (edgeCrossings.has(ek)) continue;
+        // Interpolate
+        const t = (level - ea) / (eb - ea);
+        const ix = points[va][0] + t * (points[vb][0] - points[va][0]);
+        const iy = points[va][1] + t * (points[vb][1] - points[va][1]);
+        edgeCrossings.set(ek, {x: ix, y: iy, va, vb});
+      }
+    }
+
+    if (edgeCrossings.size === 0) continue;
+
+    // Build triangle -> list of crossing edges mapping
+    const triCrossings = new Map(); // triangle index -> [edgeKey, ...]
+    for (let i = 0; i < triangles.length; i += 3) {
+      const triIdx = i;
+      const v0 = triangles[i], v1 = triangles[i+1], v2 = triangles[i+2];
+      const triEdges = [
+        (v0 < v1 ? `${v0}-${v1}` : `${v1}-${v0}`),
+        (v1 < v2 ? `${v1}-${v2}` : `${v2}-${v1}`),
+        (v2 < v0 ? `${v2}-${v0}` : `${v0}-${v2}`)
+      ];
+      const crossings = [];
+      for (const ek of triEdges) {
+        if (edgeCrossings.has(ek)) crossings.push(ek);
+      }
+      if (crossings.length >= 2) triCrossings.set(triIdx, crossings);
+    }
+
+    // Trace contour chains through triangles
+    const usedEdges = new Set();
+    
+    for (const [ek, pt] of edgeCrossings) {
+      if (usedEdges.has(ek)) continue;
+      
+      // Start a new chain from this edge
+      const chain = [pt];
+      usedEdges.add(ek);
+      
+      // Extend forward: find triangles sharing this edge, follow to next crossing
+      let currentEk = ek;
+      let extended;
+      do {
+        extended = false;
+        const {va, vb} = edgeCrossings.get(currentEk);
+        // Find a triangle containing this edge with an unused crossing
+        for (const [triIdx, crossings] of triCrossings) {
+          if (!crossings.includes(currentEk)) continue;
+          // Find another unused crossing in this triangle
+          for (const nextEk of crossings) {
+            if (nextEk === currentEk || usedEdges.has(nextEk)) continue;
+            chain.push(edgeCrossings.get(nextEk));
+            usedEdges.add(nextEk);
+            currentEk = nextEk;
+            extended = true;
+            break;
+          }
+          if (extended) break;
+        }
+      } while (extended);
+
+      // Also extend backward from the start
+      currentEk = ek;
+      do {
+        extended = false;
+        const {va, vb} = edgeCrossings.get(currentEk);
+        for (const [triIdx, crossings] of triCrossings) {
+          if (!crossings.includes(currentEk)) continue;
+          for (const nextEk of crossings) {
+            if (nextEk === currentEk || usedEdges.has(nextEk)) continue;
+            chain.unshift(edgeCrossings.get(nextEk));
+            usedEdges.add(nextEk);
+            currentEk = nextEk;
+            extended = true;
+            break;
+          }
+          if (extended) break;
+        }
+      } while (extended);
+
+      if (chain.length < 2) continue;
+
+      let path = chain.map(p => gridToLngLat(p.x, p.y));
+
+      // Clip to actual selection bounds
+      if (clipBounds) {
+        path = clipPathToBounds(path, clipBounds);
+        if (path.length < 2) continue;
+      }
+
+      // Store WGS84 for DXF
+      const wgs84Path = path;
+      // Convert to GCJ-02 for AMap display
+      const gcjPath = convertCoords(path);
+
+      const line = new AMap.Polyline({
+        path: gcjPath, strokeColor: color, strokeWeight: weight, strokeOpacity: 0.85
+      });
+      map.add(line);
+      contourOverlays.push(line);
+      contourLines.push({ elevation: level, coords: wgs84Path, isMajor });
+    }
+
+    // Label for major lines
+    if (isMajor && contourLines.length > 0) {
+      const lastCl = contourLines[contourLines.length - 1];
+      if (lastCl.elevation === level && lastCl.coords.length > 2) {
+        const midIdx = Math.floor(lastCl.coords.length / 2);
+        const pt = lastCl.coords[midIdx];
+        const [gLng, gLat] = wgs84ToGcj02(pt[0], pt[1]);
+        const marker = new AMap.Text({
+          text: level + 'm', position: [gLng, gLat],
+          style: { background: 'rgba(0,0,0,0.7)', color, fontSize: '10px', padding: '1px 4px', border: 'none' },
+          anchor: 'center'
+        });
+        map.add(marker);
+        contourOverlays.push(marker);
+      }
+    }
+  }
+
+  document.getElementById('contourPreviewInfo').textContent =
+    `共 ${contourLines.length} 条等高线，间隔 ${interval}m (TIN三角网法)`;
+  document.getElementById('elevLegend').style.display = 'flex';
+  document.getElementById('legendMin').textContent = minE.toFixed(0) + 'm';
+  document.getElementById('legendMax').textContent = maxE.toFixed(0) + 'm';
+
+  // Update 3D
+  updateThree();
+}
+
+// ==================== THREE.JS 3D PREVIEW ====================
+function initThree() {
+  const container = document.getElementById('threeContainer');
+  threeScene = new THREE.Scene();
+  threeScene.background = new THREE.Color(0x0a0e17);
+  threeCamera = new THREE.PerspectiveCamera(50, container.clientWidth / container.clientHeight, 0.1, 10000);
+  threeCamera.position.set(0, -3, 3);
+  threeCamera.lookAt(0, 0, 0);
+
+  threeRenderer = new THREE.WebGLRenderer({ antialias: true });
+  threeRenderer.setSize(container.clientWidth, container.clientHeight);
+  threeRenderer.setPixelRatio(window.devicePixelRatio);
+  container.appendChild(threeRenderer.domElement);
+
+  const ambient = new THREE.AmbientLight(0x404060, 1.5);
+  threeScene.add(ambient);
+  const dir = new THREE.DirectionalLight(0xffffff, 1.2);
+  dir.position.set(2, 3, 5);
+  threeScene.add(dir);
+
+  const controls = new THREE.OrbitControls(threeCamera, threeRenderer.domElement);
+  controls.enableDamping = true;
+
+  function animate() {
+    requestAnimationFrame(animate);
+    controls.update();
+    threeRenderer.render(threeScene, threeCamera);
+  }
+  animate();
+
+  window.addEventListener('resize', () => {
+    threeCamera.aspect = container.clientWidth / container.clientHeight;
+    threeCamera.updateProjectionMatrix();
+    threeRenderer.setSize(container.clientWidth, container.clientHeight);
+  });
+}
+
+function updateThree() {
+  if (!elevationGrid || !gridMeta) return;
+  if (threeMesh) { threeScene.remove(threeMesh); threeMesh.geometry.dispose(); threeMesh.material.dispose(); }
+
+  const { gridW, gridH, minE, maxE, dLng, dLat, lngMin, latMax } = gridMeta;
+  const maxPts = 200;
+  const stepX = Math.max(1, Math.floor(gridW / maxPts));
+  const stepY = Math.max(1, Math.floor(gridH / maxPts));
+  const cols = Math.floor(gridW / stepX) + 1;
+  const rows = Math.floor(gridH / stepY) + 1;
+  const eRange = maxE - minE || 1;
+
+  const geo = new THREE.PlaneGeometry(4, 4 * rows / cols, cols - 1, rows - 1);
+  const pos = geo.attributes.position;
+  const colors = [];
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const gi = Math.min(r * stepY, gridH - 1) * gridW + Math.min(c * stepX, gridW - 1);
+      const elev = elevationGrid[gi];
+      const idx = r * cols + c;
+      pos.setZ(idx, ((elev - minE) / eRange) * 1.5);
+
+      const t = (elev - minE) / eRange;
+      colors.push(t < 0.5 ? 0 : (t - 0.5) * 2, t < 0.5 ? t * 2 : (1 - t) * 2, t < 0.5 ? 1 - t * 2 : 0);
+    }
+  }
+
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.computeVertexNormals();
+
+  const mat = new THREE.MeshPhongMaterial({ vertexColors: true, side: THREE.DoubleSide, shininess: 20 });
+  threeMesh = new THREE.Mesh(geo, mat);
+  threeScene.add(threeMesh);
+}
+
+// ==================== EXPORT DXF ====================
+function exportDXF() {
+  const hasContours = contourLines.length > 0;
+  const hasFeatures = osmFeatures.roads.length + osmFeatures.buildings.length + osmFeatures.landuse.length > 0;
+  if (!hasContours && !hasFeatures) return toast('请先生成等高线或获取地图要素', 'error');
+
+  const meta = gridMeta || (() => {
+    const sw = bounds.getSouthWest(), ne = bounds.getNorthEast();
+    return { lngMin: sw.lng, latMax: ne.lat, lngMax: ne.lng, latMin: sw.lat };
+  })();
+  const { lngMin, latMax, lngMax, latMin } = meta;
+  const centerLat = (latMax + latMin) / 2;
+  const mPerDegLat = 111320;
+  const mPerDegLng = 111320 * Math.cos(centerLat * Math.PI / 180);
+  function toLocal(lng, lat) {
+    return [(lng - lngMin) * mPerDegLng, (lat - latMin) * mPerDegLat];
+  }
+
+  // Use array for performance (avoid huge string concat)
+  const lines = [];
+  function L(code, val) { lines.push(code, val); }
+
+  // Separate limits per feature type
+  let entityCount = 0;
+  const MAX_ENTITIES = 50000; // generous cap
+
+  // Header (AC1009 = AutoCAD R12, simple and reliable)
+  L(0,'SECTION'); L(2,'HEADER');
+  L(9,'$ACADVER'); L(1,'AC1009');
+  L(0,'ENDSEC');
+
+  // Tables
+  L(0,'SECTION'); L(2,'TABLES');
+  L(0,'TABLE'); L(2,'LAYER'); L(70,'10');
+  L(0,'LAYER'); L(2,'CONTOUR'); L(70,'0'); L(62,'3'); L(6,'CONTINUOUS');
+  L(0,'LAYER'); L(2,'CONTOUR_MAJOR'); L(70,'0'); L(62,'1'); L(6,'CONTINUOUS');
+  L(0,'LAYER'); L(2,'ROAD_MAIN'); L(70,'0'); L(62,'1'); L(6,'CONTINUOUS');
+  L(0,'LAYER'); L(2,'ROAD_SECONDARY'); L(70,'0'); L(62,'3'); L(6,'CONTINUOUS');
+  L(0,'LAYER'); L(2,'ROAD_MINOR'); L(70,'0'); L(62,'7'); L(6,'CONTINUOUS');
+  L(0,'LAYER'); L(2,'BUILDING'); L(70,'0'); L(62,'6'); L(6,'CONTINUOUS');
+  L(0,'LAYER'); L(2,'LANDUSE'); L(70,'0'); L(62,'4'); L(6,'CONTINUOUS');
+  L(0,'LAYER'); L(2,'LABELS'); L(70,'0'); L(62,'5'); L(6,'CONTINUOUS');
+  L(0,'LAYER'); L(2,'BOUNDARY'); L(70,'0'); L(62,'2'); L(6,'CONTINUOUS');
+  L(0,'LAYER'); L(2,'ELEV_PTS'); L(70,'0'); L(62,'5'); L(6,'CONTINUOUS');
+  L(0,'ENDTAB');
+  // Minimal APPID table (required by some CAD programs)
+  L(0,'TABLE'); L(2,'APPID'); L(70,'1');
+  L(0,'APPID'); L(2,'ACAD'); L(70,'0');
+  L(0,'ENDTAB');
+  // Minimal LTYPE table
+  L(0,'TABLE'); L(2,'LTYPE'); L(70,'1');
+  L(0,'LTYPE'); L(2,'CONTINUOUS'); L(70,'0'); L(3,'Solid line'); L(72,'65'); L(73,'0'); L(40,'0');
+  L(0,'ENDTAB');
+  L(0,'ENDSEC');
+
+  // Entities
+  L(0,'SECTION'); L(2,'ENTITIES');
+
+  const exportContour = document.getElementById('exportContour').checked;
+  const exportElevPts = document.getElementById('exportElevPts').checked;
+  if (!exportContour && !exportElevPts && osmFeatures.roads.length === 0 && osmFeatures.buildings.length === 0) {
+    return toast('请至少勾选一种导出内容', 'error');
+  }
+
+  // --- Contour lines (only if checked) ---
+  if (exportContour) {
+    for (const cl of contourLines) {
+      if (entityCount >= MAX_ENTITIES) break;
+      let pts = decimate(cl.coords, cl.isMajor ? 12 : 6);
+      if (pts.length < 2) continue;
+      const layer = cl.isMajor ? 'CONTOUR_MAJOR' : 'CONTOUR';
+      L(0,'POLYLINE'); L(8,layer); L(66,'1'); L(70,'0');
+      for (const pt of pts) {
+        const [x, y] = toLocal(pt[0], pt[1]);
+        L(0,'VERTEX'); L(8,layer);
+        L(10, x.toFixed(1)); L(20, y.toFixed(1)); L(30, cl.elevation.toFixed(1));
+      }
+      L(0,'SEQEND'); L(8,layer);
+      entityCount++;
+      if (cl.isMajor && pts.length > 2) {
+        const mi = Math.floor(pts.length/2);
+        const [x, y] = toLocal(pts[mi][0], pts[mi][1]);
+        L(0,'TEXT'); L(8,'LABELS');
+        L(10, x.toFixed(1)); L(20, y.toFixed(1)); L(30, cl.elevation.toFixed(1));
+        L(40, '3'); L(1, cl.elevation.toFixed(0) + 'm');
+        entityCount++;
+      }
+    }
+  }
+
+  // --- Elevation points (only if checked) ---
+  if (exportElevPts && elevationGrid && gridMeta) {
+    const spacing = parseInt(document.getElementById('elevPtSpacing').value);
+    const { gridW, gridH, dLng, dLat, lngMin, latMax } = gridMeta;
+    // Convert spacing in meters to grid steps
+    const mPerDegLat = 111320;
+    const mPerDegLng = 111320 * Math.cos((latMax) * Math.PI / 180);
+    const stepX = Math.max(1, Math.round(spacing / (dLng * mPerDegLng)));
+    const stepY = Math.max(1, Math.round(spacing / (dLat * mPerDegLat)));
+    for (let gy = 0; gy < gridH; gy += stepY) {
+      for (let gx = 0; gx < gridW; gx += stepX) {
+        if (entityCount >= MAX_ENTITIES) break;
+        const elev = elevationGrid[gy * gridW + gx];
+        const lng = lngMin + gx * dLng;
+        const lat = latMax - gy * dLat;
+        // Skip if outside clip bounds
+        if (clipBounds && (lng < clipBounds.lngMin || lng > clipBounds.lngMax || lat < clipBounds.latMin || lat > clipBounds.latMax)) continue;
+        const [x, y] = toLocal(lng, lat);
+        // POINT entity
+        L(0,'POINT'); L(8,'ELEV_PTS');
+        L(10, x.toFixed(1)); L(20, y.toFixed(1)); L(30, elev.toFixed(1));
+        entityCount++;
+        // Elevation label
+        L(0,'TEXT'); L(8,'ELEV_PTS');
+        L(10, x.toFixed(1)); L(20, (y + spacing * 0.1).toFixed(1)); L(30, elev.toFixed(1));
+        L(40, '1.5'); L(1, elev.toFixed(1));
+        entityCount++;
+      }
+    }
+  }
+
+  // --- Roads (WGS84, no conversion needed) ---
+  for (const road of osmFeatures.roads) {
+    if (entityCount >= MAX_ENTITIES) break;
+    let pts = road.coords;
+    const hw = road.type || 'unclassified';
+    const layer = ['motorway','trunk','primary','secondary'].includes(hw) ? 'ROAD_MAIN' :
+                  ['tertiary','residential','living_street'].includes(hw) ? 'ROAD_SECONDARY' : 'ROAD_MINOR';
+    L(0,'POLYLINE'); L(8,layer); L(66,'1'); L(70,'0');
+    for (const pt of pts) {
+      const [x, y] = toLocal(pt[0], pt[1]);
+      L(0,'VERTEX'); L(8,layer);
+      L(10, x.toFixed(1)); L(20, y.toFixed(1)); L(30,'0');
+    }
+    L(0,'SEQEND'); L(8,layer);
+    entityCount++;
+  }
+
+  // --- Buildings (WGS84, no conversion needed) ---
+  const bldgLimit = osmFeatures.buildings.length;
+  for (let i = 0; i < bldgLimit; i++) {
+    if (entityCount >= MAX_ENTITIES) break;
+    const bldg = osmFeatures.buildings[i];
+    let pts = bldg.coords;
+    L(0,'POLYLINE'); L(8,'BUILDING'); L(66,'1'); L(70,'1');
+    for (const pt of pts) {
+      const [x, y] = toLocal(pt[0], pt[1]);
+      L(0,'VERTEX'); L(8,'BUILDING');
+      L(10, x.toFixed(1)); L(20, y.toFixed(1)); L(30,'0');
+    }
+    L(0,'SEQEND'); L(8,'BUILDING');
+    entityCount++;
+  }
+
+  // --- Landuse (WGS84, no conversion needed) ---
+  const luLimit = osmFeatures.landuse.length;
+  for (let i = 0; i < luLimit; i++) {
+    if (entityCount >= MAX_ENTITIES) break;
+    const lu = osmFeatures.landuse[i];
+    let pts = decimate(lu.coords, 20);
+    L(0,'POLYLINE'); L(8,'LANDUSE'); L(66,'1'); L(70,'1');
+    for (const pt of pts) {
+      const [x, y] = toLocal(pt[0], pt[1]);
+      L(0,'VERTEX'); L(8,'LANDUSE');
+      L(10, x.toFixed(1)); L(20, y.toFixed(1)); L(30,'0');
+    }
+    L(0,'SEQEND'); L(8,'LANDUSE');
+    entityCount++;
+  }
+
+  // --- Selection boundary (convert AMap GCJ-02 bounds back to WGS84) ---
+  if (bounds) {
+    const sw = bounds.getSouthWest(), ne = bounds.getNorthEast();
+    // AMap coords are GCJ-02, convert to WGS84 for DXF
+    const [swLng, swLat] = gcj02ToWgs84(sw.lng, sw.lat);
+    const [neLng, neLat] = gcj02ToWgs84(ne.lng, ne.lat);
+    const corners = [[swLng,swLat],[neLng,swLat],[neLng,neLat],[swLng,neLat],[swLng,swLat]];
+    L(0,'POLYLINE'); L(8,'BOUNDARY'); L(66,'1'); L(70,'1');
+    for (const pt of corners) {
+      const [x, y] = toLocal(pt[0], pt[1]);
+      L(0,'VERTEX'); L(8,'BOUNDARY');
+      L(10, x.toFixed(1)); L(20, y.toFixed(1)); L(30,'0');
+    }
+    L(0,'SEQEND'); L(8,'BOUNDARY');
+  }
+
+  L(0,'ENDSEC');
+  L(0,'EOF');
+
+  // Build final string with validation
+  if (lines.length % 2 !== 0) {
+    console.error('DXF line count is odd:', lines.length);
+    lines.push('0'); // fix unpaired line
+  }
+  let dxf = '';
+  for (let i = 0; i < lines.length; i += 2) {
+    dxf += lines[i] + '\n' + lines[i+1] + '\n';
+  }
+
+  const totalLines = lines.length / 2;
+  if (totalLines > 100000) {
+    toast(`⚠️ DXF文件过大(${totalLines}行)，CAD可能无法打开。建议缩小选区范围`, 'error');
+  }
+
+  const featCount = osmFeatures.roads.length + osmFeatures.buildings.length + osmFeatures.landuse.length;
+  downloadFile(dxf, 'terrain_contours.dxf', 'application/dxf');
+  const contourMsg = exportContour ? contourLines.length + '条等高线' : '';
+  const elevMsg = exportElevPts ? '高程点' : '';
+  const parts = [contourMsg, elevMsg, featCount > 0 ? featCount + '个地图要素' : ''].filter(Boolean).join(' + ');
+  if (totalLines > 200000) {
+    toast(`⚠️ DXF文件过大 (${totalLines}行, ${entityCount}个实体)，CAD可能无法打开。建议缩小选区或减少导出内容`, 'error');
+  } else {
+    toast(`DXF 导出成功：${parts} (${totalLines}行, ${entityCount}个实体)`, 'success');
+  }
+}
+
+// ==================== EXPORT OBJ ====================
+function exportOBJ() {
+  if (!elevationGrid || !gridMeta) return toast('请先生成等高线', 'error');
+
+  const { gridW, gridH, minE, maxE, dLng, dLat, lngMin, latMax, lngMax, latMin } = gridMeta;
+  const centerLat = (latMax + latMin) / 2;
+  const mPerDegLat = 111320;
+  const mPerDegLng = 111320 * Math.cos(centerLat * Math.PI / 180);
+  function toLocal(lng, lat) {
+    return [(lng - lngMin) * mPerDegLng, (lat - latMin) * mPerDegLat];
+  }
+
+  const maxPts = 200;
+  const stepX = Math.max(1, Math.floor(gridW / maxPts));
+  const stepY = Math.max(1, Math.floor(gridH / maxPts));
+  const cols = Math.floor(gridW / stepX) + 1;
+  const rows = Math.floor(gridH / stepY) + 1;
+
+  let obj = '# Terrain Mesh\n# Generated by 地形等高线提取工具\n# 坐标: 局部米制(原点=西南角, X=东, Y=北, Z=高程)\n\n';
+
+  // Vertices
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const gi = Math.min(r * stepY, gridH - 1) * gridW + Math.min(c * stepX, gridW - 1);
+      const elev = elevationGrid[gi];
+      const lng = lngMin + c * stepX * dLng;
+      const lat = latMax - r * stepY * dLat;
+      const [x, y] = toLocal(lng, lat);
+      obj += `v ${x.toFixed(2)} ${y.toFixed(2)} ${elev.toFixed(2)}\n`;
+    }
+  }
+
+  // Compute normals (approximate)
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      obj += `vn 0 0 1\n`; // simplified
+    }
+  }
+
+  obj += '\n';
+  // Faces
+  for (let r = 0; r < rows - 1; r++) {
+    for (let c = 0; c < cols - 1; c++) {
+      const i = r * cols + c + 1; // OBJ is 1-indexed
+      obj += `f ${i}//${i} ${i+1}//${i+1} ${i+cols+1}//${i+cols+1}\n`;
+      obj += `f ${i}//${i} ${i+cols+1}//${i+cols+1} ${i+cols}//${i+cols}\n`;
+    }
+  }
+
+  downloadFile(obj, 'terrain_mesh.obj', 'text/plain');
+  toast('OBJ 导出成功', 'success');
+}
+
+function downloadFile(content, filename, mime) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+</script>
+
+<!-- External Libraries (loaded dynamically after AMAP_KEY is resolved) -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/delaunator@5.0.1/delaunator.min.js"></script>
+
+<script>
+// Load AMap with user's key, then init
+(function(){
+  if (AMAP_KEY === 'YOUR_AMAP_KEY_HERE') {
+    // Show error in map container
+    document.getElementById('mapContainer').innerHTML =
+      '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#f59e0b;font-size:16px;padding:40px;text-align:center">' +
+      '⚠️ 请在源码顶部填入高德地图 API Key<br><br>' +
+      '<span style="font-size:13px;color:#64748b">搜索 "AMAP_KEY" 并替换为你的 Key<br>' +
+      '<a href="https://console.amap.com/dev/key/app" target="_blank" style="color:#3b82f6">前往高德开放平台申请 →</a></span></div>';
+    initThree();
+  } else {
+    const s = document.createElement('script');
+    s.src = 'https://webapi.amap.com/maps?v=2.0&key=' + AMAP_KEY + '&plugin=AMap.MouseTool,AMap.PlaceSearch,AMap.DistrictSearch,AMap.Geocoder,AMap.Buildings';
+    s.onload = initMap;
+    s.onerror = () => { toast('高德地图 JS API 加载失败', 'error'); };
+    document.head.appendChild(s);
+  }
+})();
+</script>
+
+</body>
+</html>
